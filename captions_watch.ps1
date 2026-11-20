@@ -145,6 +145,15 @@ while (-not $window) {
     # The process may exist before its UIA window is ready: wait, bounded.
     $waitTicks++
     if ($waitTicks -gt 20) {
+        if ($CaptionsPid -gt 0) {
+            # The pinned process may survive Parar with no overlay at all.
+            # Retry once unpinned so a freshly launched instance is picked
+            # up instead of dying against a process-only zombie.
+            Write-Host 'pinned window not found - retrying unpinned'
+            $CaptionsPid = 0
+            $waitTicks = 0
+            continue
+        }
         Write-Error 'Live Captions is not running. Start it with Win+Ctrl+L, join the meeting, then rerun.'
         exit 1
     }
@@ -177,15 +186,25 @@ if ($appendMode) {
     while ($consumed.Count -gt 200) { $consumed.RemoveAt(0) }
     if (-not $Quiet) { Write-Host ('resume  : ' + $consumed.Count + ' line(s) already on file') }
 }
-elseif (-not $Quiet) {
-    Write-Host 'source : Windows Live Captions (UI Automation)'
-    Write-Host ('output : ' + $Out)
-}
-
 if (-not $Quiet) {
     Write-Host 'source : Windows Live Captions (UI Automation)'
     Write-Host ('output : ' + $Out)
     Write-Host "reading - Ctrl+C to stop`n"
+}
+
+if (-not $appendMode) {
+    # Fresh start after Parar: the surviving Live Captions instance still
+    # shows the previous session's rolling buffer. Swallow its settled lines
+    # so this transcript starts with THIS session's speech, and the watcher
+    # never re-emits stale text into the new file.
+    try { $initial = Get-CaptionLines -Window $window } catch { $initial = @() }
+    if ($initial.Count -gt 1) {
+        $settled = @($initial[0..($initial.Count - 2)])
+        foreach ($staleLine in $settled) { [void]$consumed.Add($staleLine) }
+        if (-not $Quiet) {
+            Write-Host ('seed    : swallowed ' + $settled.Count + ' stale line(s)')
+        }
+    }
 }
 
 $emitted = 0

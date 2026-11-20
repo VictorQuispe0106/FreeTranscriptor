@@ -807,7 +807,9 @@
     // Drop template whitespace text nodes: rows append dynamically.
     $("lines").textContent = "";
     $("summary-log").textContent = "";
-    wireAction("btn-start", "start");
+    // A stop with auto-summary may have left the Resumen tab shown; a new
+    // session always renders into the transcript panel, so bring it back.
+    wireAction("btn-start", "start", "transcripcion");
     wireAction("btn-stop", "stop");
     wireAction("btn-summary", "summary", true);
     wireAction("btn-summary-live", "summary-live", true);

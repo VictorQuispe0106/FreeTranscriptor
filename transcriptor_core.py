@@ -116,11 +116,50 @@ def livecaptions_running() -> int | None:
     return int(match.group(1)) if match else None
 
 
+def captions_window_alive(pid: int, timeout_s: float = 10.0) -> bool:
+    """Whether the pinned Live Captions process still shows its UIA window.
+
+    The process may survive Parar with the overlay gone (packaged app keeps a
+    background process), and a watcher pinned to it then exits 1 forever. The
+    watcher's own -Dump mode is the probe: exit 0 means the window answers.
+    Any error (timeout, PowerShell missing) counts as dead: relaunching a
+    fresh instance is always safe, reusing a zombie is not.
+    """
+    if pid <= 0 or not os.path.exists(WATCHER):
+        return pid > 0
+    try:
+        probe = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", WATCHER, "-Dump", "-CaptionsPid", str(pid)],
+            capture_output=True, text=True, timeout=timeout_s, **_DECODE)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return probe.returncode == 0
+
+
+def kill_stale_livecaptions(pid: int) -> None:
+    """Kill one stale LiveCaptions.exe instance so a fresh one can launch."""
+    if pid <= 0:
+        return
+    try:
+        subprocess.run(
+            ["taskkill", "/F", "/PID", str(pid)],
+            capture_output=True, text=True, timeout=10, **_DECODE)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+
+
 def launch_livecaptions(timeout_s: float = 15.0) -> int | None:
-    """Start Live Captions if absent; wait until its process is up."""
+    """Start Live Captions if absent; wait until its process is up.
+
+    A surviving instance is reused only when its window still answers the
+    Dump probe; otherwise it is killed so a fresh instance launches.
+    """
     pid = livecaptions_running()
     if pid:
-        return pid
+        if captions_window_alive(pid):
+            return pid
+        kill_stale_livecaptions(pid)
     if not os.path.exists(LIVE_CAPTURES):
         return None
     creationflags = 0x08000000  # CREATE_NO_WINDOW
