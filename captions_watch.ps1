@@ -210,6 +210,13 @@ if (-not $appendMode) {
 $emitted = 0
 $lastTail = $null
 $misses = 0
+# Empty ticks WITH the window element alive: Live Captions receives no audio.
+# At IntervalMs polling this is 60 s of silence (nobody spoke, cleared captions,
+# or - most common - the DEFAULT OUTPUT DEVICE changed away from what the
+# meeting plays through). Warn so the app can surface it instead of failing
+# silently; keep recording, because captions may resume at any moment.
+$emptyTicks = 0
+$warnedAt = 0
 
 try {
     while ($true) {
@@ -222,11 +229,27 @@ try {
             $lines = @()
         }
 
-        if ($lines.Count) { $misses = 0 }
+        # Only a missing window element counts toward the bounded death. An
+        # empty ROLLING BUFFER (session started before anyone speaks, cleared
+        # captions, minimized overlay) is not a lost window: dying on it made
+        # fresh Grabar sessions kill themselves after ~15 s of silence.
+        if ($lines.Count) {
+            $misses = 0
+            $emptyTicks = 0
+        }
         else {
-            # The window disappeared (closed, crashed, pin removed): after a
-            # bounded number of empty reads, die so the app can offer a
-            # restart instead of spinning silently forever.
+            if ($window) {
+                $emptyTicks++
+                if ($emptyTicks -gt 0 -and ($emptyTicks % 240) -eq 0) {
+                    $warnedAt = $emptyTicks / 4
+                    Write-Host ('warn : silent ' + $warnedAt + 's')
+                }
+            }
+        }
+        # The window element disappeared (closed, crashed, pin removed):
+        # after a bounded number of empty reads, die so the app can offer a
+        # restart instead of spinning silently forever.
+        if (-not $window) {
             $misses++
             if ($misses -gt 60) {
                 # Write-Host, NOT Write-Error: with ErrorActionPreference=Stop

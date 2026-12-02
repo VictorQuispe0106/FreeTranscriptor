@@ -119,7 +119,8 @@ class Orchestrator:
             on_tail=lambda text: self.hub.publish(
                 {"type": "tail",
                  "stamp": datetime.now().strftime("%H:%M:%S"), "text": text}),
-            on_error=self._on_error)
+            on_error=self._on_error,
+            on_warning=self._on_warning)
         session.start(out_path=out_path, captions_pid=captions_pid)
         return session
 
@@ -185,6 +186,21 @@ class Orchestrator:
         if dead is not None:
             self.hub.publish({"type": "watcherLost", "message": str(message)})
         self.publish_state()
+
+    def _on_warning(self, silent_s: int) -> None:
+        # Live Captions is alive but receives no captions: in practice this is
+        # the default OUTPUT device no longer matching the meeting's device.
+        # The session keeps recording; this is a heads-up, not an error.
+        when = f" ({silent_s} s)" if silent_s else ""
+        self.publish_status(
+            "Live Captions no capta audio" + when
+            + " - revisa el dispositivo de salida predeterminado")
+        self.hub.publish({
+            "type": "captionsSilent",
+            "message": "Live Captions no está recibiendo audio"
+                       + (f" hace {silent_s} s" if silent_s else "")
+                       + ". Revisá el dispositivo de salida predeterminado "
+                         "(click derecho en el ícono de volumen)."})
 
     # --- summary ----------------------------------------------------------- #
 

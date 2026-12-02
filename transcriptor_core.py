@@ -176,11 +176,13 @@ def launch_livecaptions(timeout_s: float = 15.0) -> int | None:
 class WatcherSession:
     """One transcription run: a hidden PowerShell watcher + its transcript path."""
 
-    def __init__(self, on_line, on_status, on_error, on_tail=None) -> None:
+    def __init__(self, on_line, on_status, on_error, on_tail=None,
+                 on_warning=None) -> None:
         self.on_line = on_line
         self.on_status = on_status
         self.on_error = on_error
         self.on_tail = on_tail
+        self.on_warning = on_warning
         self.proc: subprocess.Popen | None = None
         self.out_path = ""
         self.started_at = 0.0
@@ -225,6 +227,14 @@ class WatcherSession:
             if (line.startswith(("source :", "output :", "reading -",
                                  "resume  :"))
                     or re.match(r"^\d+ line\(s\) -> ", line)):
+                continue
+            # 'warn : silent Ns' -> Live Captions is alive but receiving no
+            # captions: almost always the default OUTPUT device changed. The
+            # watcher keeps recording; the app surfaces a heads-up.
+            if line.startswith("warn : "):
+                if self.on_warning:
+                    match = re.match(r"warn : silent (\d+)s", line)
+                    self.on_warning(int(match.group(1)) if match else 0)
                 continue
             # '- **[hh:mm:ss]** text' -> show the text
             self.lines_since_stop += 1

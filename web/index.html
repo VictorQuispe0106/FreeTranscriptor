@@ -771,6 +771,12 @@
           " Sesión interrumpida.", "error", retry);
         break;
       }
+      case "captionsSilent": {
+        notice(data.message ||
+          "Live Captions no está recibiendo audio. Revisá el dispositivo " +
+          "de salida predeterminado.", "error");
+        break;
+      }
       case "ping":
       default:
         break; // keep-alive only
